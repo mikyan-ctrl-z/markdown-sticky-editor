@@ -1,0 +1,1751 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>ビジュアル Markdown &amp; 付箋エディタ</title>
+<style>
+  :root{
+    --bg:#dfe5ec; --sheet:#ffffff; --ink:#1d2733; --muted:#647386;
+    --toolbar:#1f2733; --toolbar-2:#2a3544; --toolbar-ink:#eef3f8;
+    --accent:#e8710a; --accent-soft:#fdeadd; --line:#d7dee7;
+    --code-bg:#eef2f6; --quote-line:#e8710a; --th-bg:#eef2f6;
+    --shadow:0 10px 30px rgba(20,32,48,.18);
+    color-scheme:light dark;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#11161d; --sheet:#1a212b; --ink:#e6edf5; --muted:#94a5b8;
+      --toolbar:#0d1219; --toolbar-2:#1a232f; --toolbar-ink:#e6edf5;
+      --accent:#ff9a3d; --accent-soft:#3a2a1a; --line:#2c3947;
+      --code-bg:#121922; --th-bg:#222d3a;
+      --shadow:0 10px 30px rgba(0,0,0,.5);
+    }
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:"Hiragino Kaku Gothic ProN","Hiragino Sans","Yu Gothic UI","Yu Gothic",Meiryo,"Noto Sans JP",sans-serif;
+    padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+  }
+  button{font:inherit; cursor:pointer; min-height:36px}
+  button:disabled{opacity:.38; cursor:not-allowed}
+
+  /* ---------- toolbar ---------- */
+  #toolbar{
+    position:sticky; top:0; z-index:60; background:var(--toolbar); color:var(--toolbar-ink);
+    display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center;
+    padding:8px 12px; box-shadow:0 2px 12px rgba(0,0,0,.25);
+  }
+  .group{display:flex; align-items:center; gap:4px; flex-wrap:wrap}
+  .group + .group{border-left:1px solid rgba(255,255,255,.16); padding-left:14px}
+  .group-label{font-size:11px; letter-spacing:.08em; color:#9fb0c3; margin-right:2px; white-space:nowrap}
+  #toolbar button{
+    background:var(--toolbar-2); color:var(--toolbar-ink); border:1px solid rgba(255,255,255,.14);
+    border-radius:8px; padding:5px 10px; font-size:13px; line-height:1.2; white-space:nowrap;
+  }
+  #toolbar button:hover:not(:disabled){background:#37465a; border-color:rgba(255,255,255,.3)}
+  #toolbar button.primary{background:var(--accent); border-color:transparent; color:#fff; font-weight:700}
+  #toolbar button.primary:hover:not(:disabled){background:#f07f1d}
+  #toolbar button.danger:hover:not(:disabled){background:#7a2d22}
+  #toolbar button b{font-weight:800}
+  #toolbar button i{font-style:italic}
+  #toolbar button s{text-decoration:line-through}
+
+  #hint{
+    display:flex; gap:8px; align-items:center; flex-wrap:wrap;
+    background:var(--accent-soft); color:var(--ink); font-size:13px;
+    padding:7px 14px; border-bottom:1px solid var(--line);
+  }
+  #hint .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none}
+  body.arrow-mode #hint{background:var(--accent); color:#fff; font-weight:700}
+  body.arrow-mode #hint .dot{background:#fff}
+  body.arrow-mode #stage{cursor:crosshair}
+  body.arrow-mode .note{pointer-events:none !important}
+
+  /* ---------- stage / editor ---------- */
+  #stage{position:relative; width:100%; background:var(--sheet)}
+  #editor{
+    width:100%; min-height:calc(100vh - 150px);
+    padding:clamp(22px,4.5vw,64px) clamp(18px,6vw,88px) 120px;
+    outline:none; font-size:16.5px; line-height:1.85; word-break:break-word;
+  }
+  #editor:focus{outline:none}
+  #editor > *:first-child{margin-top:0}
+  #editor h1{font-size:2em; line-height:1.35; margin:1.1em 0 .55em; padding-bottom:.28em; border-bottom:3px solid var(--accent)}
+  #editor h2{font-size:1.55em; line-height:1.4; margin:1.25em 0 .5em; padding-bottom:.22em; border-bottom:1px solid var(--line)}
+  #editor h3{font-size:1.28em; margin:1.2em 0 .45em}
+  #editor h4,#editor h5,#editor h6{font-size:1.08em; margin:1.1em 0 .4em}
+  #editor p{margin:.65em 0}
+  #editor ul,#editor ol{margin:.55em 0; padding-left:1.7em}
+  #editor li{margin:.22em 0}
+  #editor li.task{list-style:none; margin-left:-1.45em}
+  #editor li.task::before{content:"☐ "; color:var(--accent); font-weight:700}
+  #editor li.task[data-checked="true"]::before{content:"☑ "}
+  #editor li.task[data-checked="true"]{color:var(--muted); text-decoration:line-through}
+  #editor blockquote{
+    margin:.9em 0; padding:.35em 1.1em; border-left:4px solid var(--quote-line);
+    color:var(--muted); background:var(--code-bg); border-radius:0 8px 8px 0;
+  }
+  #editor blockquote > *:first-child{margin-top:.2em}
+  #editor blockquote > *:last-child{margin-bottom:.2em}
+  #editor code{
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Courier New",monospace;
+    background:var(--code-bg); border:1px solid var(--line); border-radius:5px;
+    padding:.08em .38em; font-size:.88em;
+  }
+  #editor pre{
+    background:#141c26; color:#dbe7f3; border-radius:10px; padding:16px 18px;
+    overflow-x:auto; line-height:1.6; margin:.9em 0;
+  }
+  #editor pre code{background:none; border:none; padding:0; color:inherit; font-size:14px}
+  #editor hr{border:none; border-top:2px solid var(--line); margin:2em 0}
+  #editor a{color:var(--accent); text-underline-offset:3px}
+  #editor img{max-width:100%; height:auto; border-radius:8px}
+  #editor .table-wrap{overflow-x:auto; margin:1em 0; padding:2px}
+  #editor table{border-collapse:collapse; margin:0}
+  #editor th,#editor td{border:1px solid var(--line); padding:0; vertical-align:top; text-align:left}
+  #editor th{background:var(--th-bg); font-weight:700}
+  #editor td.selected-cell,#editor th.selected-cell{outline:2.5px solid var(--accent); outline-offset:-2.5px; background:var(--accent-soft)}
+  #editor .cell{
+    resize:both; overflow:auto; min-width:76px; min-height:38px;
+    padding:7px 11px; line-height:1.6;
+  }
+  #editor .cell::-webkit-resizer{background:linear-gradient(135deg,transparent 55%,var(--muted) 56%,var(--muted) 64%,transparent 65%,transparent 76%,var(--muted) 77%,var(--muted) 85%,transparent 86%)}
+
+  /* ---------- arrows ---------- */
+  #arrows{position:absolute; left:0; top:0; pointer-events:none; z-index:20; overflow:visible}
+  #arrows path{pointer-events:stroke; cursor:pointer}
+  #arrows .target-handle{pointer-events:none; opacity:0; cursor:move; touch-action:none}
+  #arrows .target-handle.active{pointer-events:all; opacity:1}
+
+  /* ---------- sticky notes ---------- */
+  #notes{position:absolute; left:0; top:0; width:100%; height:100%; pointer-events:none; z-index:30}
+  .note{
+    position:absolute; pointer-events:auto; display:flex; flex-direction:column;
+    width:228px; height:196px; min-width:188px; min-height:132px;
+    max-width:min(540px,94vw); max-height:80vh;
+    background:var(--note-bg,#fff3a6); color:#2b2b20;
+    border-radius:4px 4px 14px 4px; box-shadow:var(--shadow);
+    resize:both; overflow:hidden;
+  }
+  .note::after{
+    content:""; position:absolute; right:2px; bottom:2px; width:16px; height:16px; pointer-events:none;
+    background:linear-gradient(135deg,transparent 52%,rgba(0,0,0,.35) 53%,rgba(0,0,0,.35) 62%,transparent 63%,transparent 76%,rgba(0,0,0,.35) 77%,rgba(0,0,0,.35) 86%,transparent 87%);
+  }
+  .note.selected{outline:2.5px solid var(--accent); outline-offset:1px}
+  .note-head{
+    flex:none; display:flex; align-items:center; gap:2px; min-height:38px;
+    padding:3px 6px 3px 10px; background:var(--note-head,#f7d154);
+    cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none;
+  }
+  .note-head:active{cursor:grabbing}
+  .note-grip{display:flex; gap:3px; margin-right:auto; opacity:.55}
+  .note-grip i{width:5px;height:5px;border-radius:50%;background:#2b2b20;display:block}
+  .note-head button{
+    min-height:32px; min-width:34px; padding:3px 7px; border:none; border-radius:7px;
+    background:rgba(255,255,255,.45); color:#2b2b20; font-size:12.5px; font-weight:700; line-height:1;
+    display:inline-flex; align-items:center; justify-content:center; gap:3px;
+  }
+  .note-head button:hover{background:rgba(255,255,255,.85)}
+  .note-head button svg{width:15px;height:15px;flex:none}
+  .note-palette{
+    flex:none; display:flex; align-items:center; flex-wrap:wrap; gap:5px; padding:6px 10px 2px;
+  }
+  .note-palette .swatch{
+    width:26px; height:26px; min-height:26px; border-radius:50%; padding:0;
+    border:2px solid rgba(0,0,0,.18); flex:none;
+  }
+  .note-palette .swatch.active{border-color:#2b2b20; transform:scale(1.12)}
+  .note-head .arrow-clear{display:none; white-space:nowrap; flex:none}
+  .note.has-arrow .note-head .arrow-clear{display:inline-flex}
+  .note textarea{
+    flex:1; width:100%; border:none; background:transparent; resize:none; outline:none;
+    padding:7px 12px 18px; font:inherit; font-size:14.5px; line-height:1.65; color:#2b2b20;
+  }
+  .note textarea::placeholder{color:rgba(43,43,32,.45)}
+
+  /* ---------- status bar ---------- */
+  #statusbar{
+    position:sticky; bottom:0; z-index:55; display:flex; flex-wrap:wrap; gap:4px 18px; align-items:center;
+    background:var(--toolbar); color:#c4d2e0; font-size:12.5px; padding:7px 14px;
+    padding-bottom:max(7px,env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+  }
+  #statusbar .save-dot{width:8px;height:8px;border-radius:50%;background:#57c785;display:inline-block;margin-right:6px}
+  #statusbar .save-dot.dirty{background:#f2b544}
+  #statusbar .save-dot.error{background:#e05a4e}
+
+  /* ---------- modal ---------- */
+  #modal-overlay{
+    position:fixed; inset:0; z-index:100; background:rgba(10,16,24,.55);
+    display:none; align-items:center; justify-content:center; padding:18px;
+  }
+  #modal-overlay.open{display:flex}
+  #modal{
+    background:var(--sheet); color:var(--ink); border-radius:14px; box-shadow:var(--shadow);
+    width:min(420px,100%); padding:22px; max-height:88vh; overflow:auto;
+  }
+  #modal h2{margin:0 0 10px; font-size:18px}
+  #modal p{margin:.4em 0 1em; line-height:1.7; font-size:14.5px}
+  #modal label{display:flex; align-items:center; gap:10px; margin:12px 0; font-size:14.5px}
+  #modal input[type="number"],#modal input[type="url"],#modal input[type="text"]{
+    font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:8px;
+    background:var(--sheet); color:var(--ink); min-height:40px;
+  }
+  #modal input[type="number"]{width:84px}
+  #modal input[type="url"],#modal input[type="text"]{flex:1; min-width:0}
+  #modal input[type="checkbox"]{width:20px;height:20px;accent-color:var(--accent)}
+  .modal-actions{display:flex; gap:10px; justify-content:flex-end; margin-top:20px}
+  .modal-actions button{border-radius:9px; padding:8px 18px; font-weight:700; border:1px solid var(--line); background:var(--sheet); color:var(--ink)}
+  .modal-actions button.ok{background:var(--accent); border-color:transparent; color:#fff}
+  .modal-actions button.ok.danger{background:#c0392b}
+
+  @media (max-width:640px){
+    #toolbar{position:static}
+    .group + .group{border-left:none; padding-left:0}
+    .group-label{display:none}
+    #editor{font-size:16px; padding-bottom:150px}
+    #editor h1{font-size:1.65em}
+    #cell-status{display:none}
+    .note{width:210px}
+  }
+  @media print{
+    #toolbar,#hint,#statusbar,#modal-overlay,#notes,#arrows{display:none !important}
+    body{background:#fff}
+    #editor{padding:12px; min-height:auto}
+  }
+  @media (prefers-reduced-motion: reduce){ html{scroll-behavior:auto} }
+</style>
+</head>
+<body>
+
+<header id="toolbar" aria-label="ツールバー">
+  <div class="group" aria-label="ファイル">
+    <span class="group-label">ファイル</span>
+    <button type="button" id="btn-md-load" title=".md ファイルを読み込んで表示します">MD読込</button>
+    <button type="button" id="btn-md-save" class="primary" title="編集内容を .md ファイルとしてダウンロードします（Ctrl+S）">MD保存</button>
+    <button type="button" id="btn-json-save" title="付箋の位置・色・矢印を .json で保存します">付箋JSON保存</button>
+    <button type="button" id="btn-json-load" title="付箋JSONを読み込んで復元します">付箋JSON読込</button>
+    <button type="button" id="btn-html-save" title="現在の内容入りの単一HTMLファイルとしてダウンロードします（オフライン動作）">HTML保存</button>
+    <button type="button" id="btn-reset" class="danger" title="初期状態に戻します">初期化</button>
+  </div>
+  <div class="group" aria-label="書式">
+    <span class="group-label">書式</span>
+    <button type="button" data-format="H1" title="見出し1">H1</button>
+    <button type="button" data-format="H2" title="見出し2">H2</button>
+    <button type="button" data-format="H3" title="見出し3">H3</button>
+    <button type="button" data-format="P" title="本文">本文</button>
+    <button type="button" data-cmd="bold" title="太字"><b>B</b></button>
+    <button type="button" data-cmd="italic" title="斜体"><i>I</i></button>
+    <button type="button" data-cmd="strikeThrough" title="打ち消し"><s>S</s></button>
+    <button type="button" id="btn-code" title="インラインコード">&lt;/&gt;</button>
+    <button type="button" data-cmd="insertUnorderedList" title="箇条書き">・リスト</button>
+    <button type="button" data-cmd="insertOrderedList" title="番号付きリスト">1. リスト</button>
+    <button type="button" data-format="BLOCKQUOTE" title="引用">引用</button>
+    <button type="button" id="btn-link" title="リンクを挿入">リンク</button>
+    <button type="button" data-cmd="insertHorizontalRule" title="区切り線">区切り線</button>
+  </div>
+  <div class="group" aria-label="表">
+    <span class="group-label">表</span>
+    <button type="button" id="btn-table-new" title="新しい表を挿入します">表を作成</button>
+    <button type="button" id="btn-row-add" title="選択セルの下に行を追加" disabled>行＋</button>
+    <button type="button" id="btn-row-del" title="選択セルの行を削除" disabled>行－</button>
+    <button type="button" id="btn-col-add" title="選択セルの右に列を追加" disabled>列＋</button>
+    <button type="button" id="btn-col-del" title="選択セルの列を削除" disabled>列－</button>
+  </div>
+  <div class="group" aria-label="付箋">
+    <span class="group-label">付箋</span>
+    <button type="button" id="btn-note-add" class="primary" title="吹き出し付箋を追加します（画面のダブルクリックでも追加できます）">＋付箋</button>
+    <button type="button" id="btn-arrow" title="選択中の付箋から本文へ矢印を引きます" disabled>矢印を引く</button>
+  </div>
+</header>
+
+<div id="hint" role="status"><span class="dot" aria-hidden="true"></span><span id="hint-text">本文はそのまま直接編集できます。画面をダブルクリックすると付箋が増えます。表のセルは右下角ドラッグで大きさを変えられます。</span></div>
+
+<main id="stage">
+  <article id="editor" contenteditable="true" spellcheck="false" aria-label="Markdown編集エリア"></article>
+  <svg id="arrows" aria-hidden="true"></svg>
+  <div id="notes" aria-label="付箋レイヤー"></div>
+</main>
+
+<footer id="statusbar">
+  <span><span class="save-dot" id="save-dot"></span><span id="save-status">自動保存：待機中</span></span>
+  <span id="cell-status">セル未選択（表のセルをクリックすると行・列操作が使えます）</span>
+  <span id="note-status">付箋 0 枚</span>
+</footer>
+
+<input type="file" id="file-md" accept=".md,.markdown,.txt,text/markdown,text/plain" hidden />
+<input type="file" id="file-json" accept=".json,application/json" hidden />
+
+<div id="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+  <div id="modal">
+    <h2 id="modal-title"></h2>
+    <div id="modal-body"></div>
+    <div class="modal-actions">
+      <button type="button" id="modal-cancel">キャンセル</button>
+      <button type="button" id="modal-ok" class="ok">OK</button>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ================================================================
+   ビジュアル Markdown & 付箋エディタ
+   外部ライブラリなし・単一HTML・完全オフライン動作
+   ================================================================ */
+var $ = function(s, r){ return (r||document).querySelector(s); };
+var $$ = function(s, r){ return Array.prototype.slice.call((r||document).querySelectorAll(s)); };
+var editor = $("#editor"), stage = $("#stage"), notesLayer = $("#notes"), svg = $("#arrows");
+var STORAGE_KEY = "visual-md-sticky-editor-v1";
+var SVGNS = "http://www.w3.org/2000/svg";
+
+var COLORS = {
+  yellow:{bg:"#fff3a6", head:"#f7d154", dark:"#a67c00", label:"黄"},
+  pink:  {bg:"#ffd9e2", head:"#f7a8bc", dark:"#b03a5b", label:"桃"},
+  green: {bg:"#d3f2c2", head:"#9ed97e", dark:"#3f7a1e", label:"緑"},
+  blue:  {bg:"#cfe6ff", head:"#93c2f5", dark:"#1f5fa8", label:"青"},
+  purple:{bg:"#e6dcff", head:"#bda6f2", dark:"#5b3ea8", label:"紫"},
+  orange:{bg:"#ffe3c2", head:"#f7b26a", dark:"#a85a00", label:"橙"}
+};
+var COLOR_KEYS = Object.keys(COLORS);
+
+var notes = new Map();        // id -> {el, arrow, anchor}
+var selectedNoteId = null;
+var selectedCell = null;
+var arrowModeNoteId = null;
+var zCounter = 30;
+var saveTimer = null;
+var storageOK = true;
+var lastEditorWidth = 0;
+
+function uid(prefix){ return (prefix||"id") + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2,8); }
+function clamp(v, lo, hi){ return Math.max(lo, Math.min(hi, v)); }
+function escHtml(s){
+  return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+}
+function stagePoint(clientX, clientY){
+  var r = stage.getBoundingClientRect();
+  return { x: clientX - r.left, y: clientY - r.top };
+}
+function rectInStage(el){
+  var r = el.getBoundingClientRect(), s = stage.getBoundingClientRect();
+  return { left:r.left-s.left, top:r.top-s.top, width:r.width, height:r.height,
+           right:r.right-s.left, bottom:r.bottom-s.top };
+}
+function setHint(text){ $("#hint-text").textContent = text; }
+var DEFAULT_HINT = "本文はそのまま直接編集できます。画面をダブルクリックすると付箋が増えます。表のセルは右下角ドラッグで大きさを変えられます。";
+function setSaveStatus(text, state){
+  $("#save-status").textContent = text;
+  var dot = $("#save-dot");
+  dot.className = "save-dot" + (state ? " " + state : "");
+}
+function updateNoteStatus(){
+  $("#note-status").textContent = "付箋 " + notes.size + " 枚" +
+    (selectedNoteId ? "（選択中あり：矢印を引けます）" : "");
+  $("#btn-arrow").disabled = !selectedNoteId;
+}
+/* ================= Markdown -> HTML ================= */
+function inlineMd(text){
+  var placeholders = [];
+  function hold(html){ placeholders.push(html); return "\u0001" + (placeholders.length-1) + "\u0002"; }
+  var s = escHtml(text);
+  s = s.replace(/`([^`]+)`/g, function(m, code){ return hold("<code>" + code + "</code>"); });
+  s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+&quot;[^&]*&quot;)?\)/g, function(m, alt, src){
+    return hold('<img src="' + src + '" alt="' + alt + '">');
+  });
+  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+&quot;[^&]*&quot;)?\)/g, function(m, label, href){
+    if (/^javascript:/i.test(href)) return label;
+    return hold('<a href="' + href + '" target="_blank" rel="noopener noreferrer">' + label + "</a>");
+  });
+  s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  s = s.replace(/__([^_]+)__/g, "<strong>$1</strong>");
+  s = s.replace(/~~([^~]+)~~/g, "<s>$1</s>");
+  s = s.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
+  s = s.replace(/(^|[\s(])_([^_\n]+)_(?=[\s).,、。]|$)/g, "$1<em>$2</em>");
+  s = s.replace(/(^|[\s(])(https?:\/\/[^\s<]+)/g, function(m, pre, url){
+    return pre + hold('<a href="' + url + '" target="_blank" rel="noopener noreferrer">' + url + "</a>");
+  });
+  s = s.replace(/\u0001(\d+)\u0002/g, function(m, i){ return placeholders[Number(i)]; });
+  return s;
+}
+function splitTableRow(line){
+  var t = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+  return t.replace(/\\\|/g, "\u0003").split("|").map(function(c){
+    return c.replace(/\u0003/g, "|").trim();
+  });
+}
+function isTableSeparator(line){
+  return /^\s*\|?[\s:|-]+\|?\s*$/.test(line) && line.indexOf("-") >= 0 && line.indexOf("|") >= 0;
+}
+function cellHtml(content, tag, align, style){
+  var st = "";
+  if (align) st += "text-align:" + align + ";";
+  if (style) st += style;
+  return "<" + tag + '><div class="cell"' + (st ? ' style="' + st + '"' : "") + ">" +
+         (content || "") + "</div></" + tag + ">";
+}
+function parseList(items){
+  var pos = 0;
+  function build(indent){
+    var ordered = items[pos].ordered;
+    var html = ordered ? "<ol>" : "<ul>";
+    while (pos < items.length && items[pos].indent >= indent){
+      if (items[pos].indent > indent){ // deeper list belongs to previous li (handled below)
+        break;
+      }
+      var item = items[pos]; pos++;
+      var liAttrs = "";
+      var text = item.text;
+      var task = text.match(/^\[([ xX])\]\s+(.*)$/);
+      if (task && !ordered){
+        liAttrs = ' class="task" data-checked="' + (task[1].toLowerCase() === "x") + '"';
+        text = task[2];
+      }
+      html += "<li" + liAttrs + ">" + inlineMd(text);
+      while (pos < items.length && items[pos].indent > indent){
+        html += build(items[pos].indent);
+      }
+      html += "</li>";
+    }
+    html += ordered ? "</ol>" : "</ul>";
+    return html;
+  }
+  return build(items[0].indent);
+}
+function sanitizeHtmlFragment(html){
+  var doc = new DOMParser().parseFromString(html, "text/html");
+  $$("script,iframe,object,embed,form,link,meta,style", doc).forEach(function(n){ n.remove(); });
+  $$("*", doc).forEach(function(n){
+    Array.prototype.slice.call(n.attributes).forEach(function(a){
+      var name = a.name.toLowerCase();
+      if (name.indexOf("on") === 0) n.removeAttribute(a.name);
+      if ((name === "href" || name === "src") && /^\s*javascript:/i.test(a.value)) n.removeAttribute(a.name);
+      if (name === "style"){
+        var keep = [];
+        a.value.split(";").forEach(function(part){
+          var kv = part.split(":");
+          if (kv.length < 2) return;
+          var prop = kv[0].trim().toLowerCase(), val = kv.slice(1).join(":").trim();
+          if (["width","height","text-align","min-width","min-height"].indexOf(prop) >= 0 &&
+              /^[\d.]+(px|%|em|rem)?$|^(left|center|right)$/.test(val)){
+            keep.push(prop + ":" + val);
+          }
+        });
+        if (keep.length) n.setAttribute("style", keep.join(";")); else n.removeAttribute("style");
+      }
+    });
+  });
+  return doc.body.innerHTML;
+}
+function wrapHtmlTable(html){
+  var holder = document.createElement("div");
+  holder.innerHTML = sanitizeHtmlFragment(html);
+  var table = holder.querySelector("table");
+  if (!table) return "";
+  $$("th,td", table).forEach(function(cell){
+    var w = cell.style.width, h = cell.style.height, align = cell.style.textAlign;
+    cell.removeAttribute("style");
+    if (cell.querySelector(":scope > .cell")) return;
+    var inner = document.createElement("div");
+    inner.className = "cell";
+    if (w) inner.style.width = w;
+    if (h) inner.style.height = h;
+    if (align) inner.style.textAlign = align;
+    inner.innerHTML = cell.innerHTML;
+    cell.innerHTML = "";
+    cell.appendChild(inner);
+  });
+  return '<div class="table-wrap">' + table.outerHTML + "</div>";
+}
+function mdToHtml(md){
+  var lines = String(md).replace(/\r\n?/g, "\n").split("\n");
+  var out = [], i = 0;
+  function isBlockStart(idx){
+    var l = lines[idx];
+    return /^#{1,6}\s/.test(l) || /^```/.test(l) || /^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(l) ||
+           /^\s*>/.test(l) || /^\s*([-*+]|\d+[.)])\s+/.test(l) || /^\s*</.test(l) ||
+           (l.indexOf("|") >= 0 && idx + 1 < lines.length && isTableSeparator(lines[idx+1]));
+  }
+  while (i < lines.length){
+    var line = lines[i];
+    if (/^\s*$/.test(line)){ i++; continue; }
+    var fence = line.match(/^```(\S*)\s*$/);
+    if (fence){
+      var buf = []; i++;
+      while (i < lines.length && !/^```\s*$/.test(lines[i])){ buf.push(lines[i]); i++; }
+      i++;
+      out.push("<pre><code" + (fence[1] ? ' class="language-' + escHtml(fence[1]) + '"' : "") + ">" +
+               escHtml(buf.join("\n")) + "</code></pre>");
+      continue;
+    }
+    if (/^\s*<(table|div)[\s>]/.test(line)){
+      var hbuf = [];
+      while (i < lines.length){
+        hbuf.push(lines[i]);
+        if (/<\/table>/.test(lines[i])){ i++; break; }
+        i++;
+      }
+      var wrapped = wrapHtmlTable(hbuf.join("\n"));
+      if (wrapped) out.push(wrapped);
+      continue;
+    }
+    var heading = line.match(/^(#{1,6})\s+(.*?)\s*#*\s*$/);
+    if (heading){
+      var level = heading[1].length;
+      out.push("<h" + level + ">" + inlineMd(heading[2]) + "</h" + level + ">");
+      i++; continue;
+    }
+    if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)){ out.push("<hr>"); i++; continue; }
+    if (/^\s*>/.test(line)){
+      var qbuf = [];
+      while (i < lines.length && /^\s*>/.test(lines[i])){
+        qbuf.push(lines[i].replace(/^\s*>\s?/, "")); i++;
+      }
+      out.push("<blockquote>" + mdToHtml(qbuf.join("\n")) + "</blockquote>");
+      continue;
+    }
+    if (line.indexOf("|") >= 0 && i + 1 < lines.length && isTableSeparator(lines[i+1])){
+      var headers = splitTableRow(line);
+      var aligns = splitTableRow(lines[i+1]).map(function(c){
+        var l = c.charAt(0) === ":", r = c.charAt(c.length-1) === ":";
+        return l && r ? "center" : (r ? "right" : (l ? "left" : ""));
+      });
+      i += 2;
+      var rows = [];
+      while (i < lines.length && lines[i].indexOf("|") >= 0 && !/^\s*$/.test(lines[i])){
+        rows.push(splitTableRow(lines[i])); i++;
+      }
+      var cols = headers.length;
+      var thtml = '<div class="table-wrap"><table><thead><tr>';
+      headers.forEach(function(h, c){ thtml += cellHtml(inlineMd(h), "th", aligns[c]); });
+      thtml += "</tr></thead><tbody>";
+      rows.forEach(function(row){
+        thtml += "<tr>";
+        for (var c = 0; c < cols; c++) thtml += cellHtml(inlineMd(row[c] || ""), "td", aligns[c]);
+        thtml += "</tr>";
+      });
+      thtml += "</tbody></table></div>";
+      out.push(thtml);
+      continue;
+    }
+    if (/^\s*([-*+]|\d+[.)])\s+/.test(line)){
+      var items = [];
+      while (i < lines.length){
+        var m = lines[i].match(/^(\s*)([-*+]|\d+[.)])\s+(.*)$/);
+        if (!m) break;
+        items.push({ indent: m[1].replace(/\t/g,"  ").length,
+                     ordered: /\d/.test(m[2]), text: m[3] });
+        i++;
+      }
+      out.push(parseList(items));
+      continue;
+    }
+    var pbuf = [line]; i++;
+    while (i < lines.length && !/^\s*$/.test(lines[i]) && !isBlockStart(i)){
+      pbuf.push(lines[i]); i++;
+    }
+    var phtml = pbuf.map(function(l){
+      var hard = /  $/.test(l);
+      return inlineMd(l.trim()) + (hard ? "<br>" : "");
+    }).join(" ");
+    out.push("<p>" + phtml + "</p>");
+  }
+  return out.join("\n");
+}
+
+/* アンカーID付与：付箋・矢印をDOM要素へ紐づけるための安定ID */
+function ensureAnchors(root){
+  var targets = $$("h1,h2,h3,h4,h5,h6,p,li,blockquote,pre,table,.table-wrap,td,th", root || editor);
+  targets.forEach(function(el){
+    if (!el.getAttribute("data-anchor")) el.setAttribute("data-anchor", uid("a"));
+  });
+  Array.prototype.forEach.call(editor.children, function(el){
+    if (!el.getAttribute("data-anchor")) el.setAttribute("data-anchor", uid("a"));
+  });
+}
+function findAnchor(id){
+  if (!id) return null;
+  return editor.querySelector('[data-anchor="' + id + '"]');
+}
+function renderMarkdown(md){
+  editor.innerHTML = mdToHtml(md);
+  ensureAnchors();
+  clearSelectedCell();
+}
+/* ================= HTML -> Markdown ================= */
+function escMdText(s, inTable){
+  var t = String(s).replace(/\\/g, "\\\\").replace(/`/g, "\\`")
+    .replace(/\*/g, "\\*").replace(/_/g, "\\_").replace(/~/g, "\\~")
+    .replace(/\[/g, "\\[").replace(/\]/g, "\\]");
+  if (inTable) t = t.replace(/\|/g, "\\|").replace(/\n/g, "<br>");
+  return t;
+}
+function inlineToMd(node, inTable){
+  var out = "";
+  Array.prototype.forEach.call(node.childNodes, function(child){
+    if (child.nodeType === 3){ out += escMdText(child.textContent, inTable); return; }
+    if (child.nodeType !== 1) return;
+    var tag = child.tagName.toLowerCase();
+    if (tag === "br"){ out += inTable ? "<br>" : "  \n"; }
+    else if (tag === "strong" || tag === "b"){
+      var inner = inlineToMd(child, inTable);
+      out += inner.trim() ? "**" + inner + "**" : inner;
+    }
+    else if (tag === "em" || tag === "i"){
+      var inner2 = inlineToMd(child, inTable);
+      out += inner2.trim() ? "*" + inner2 + "*" : inner2;
+    }
+    else if (tag === "s" || tag === "del" || tag === "strike"){
+      out += "~~" + inlineToMd(child, inTable) + "~~";
+    }
+    else if (tag === "code"){ out += "`" + child.textContent.replace(/`/g, "") + "`"; }
+    else if (tag === "a"){
+      var label = inlineToMd(child, inTable) || child.getAttribute("href") || "";
+      out += "[" + label + "](" + (child.getAttribute("href") || "") + ")";
+    }
+    else if (tag === "img"){
+      out += "![" + (child.getAttribute("alt") || "") + "](" + (child.getAttribute("src") || "") + ")";
+    }
+    else if (tag === "input"){ /* task checkbox は li 側で処理 */ }
+    else if (tag === "ul" || tag === "ol"){ /* リスト側で処理 */ }
+    else { out += inlineToMd(child, inTable); }
+  });
+  return out;
+}
+function listToMd(list, depth){
+  var ordered = list.tagName.toLowerCase() === "ol";
+  var lines = [];
+  var index = 1;
+  Array.prototype.forEach.call(list.children, function(li){
+    if (li.tagName.toLowerCase() !== "li") return;
+    var indent = "";
+    for (var d = 0; d < depth; d++) indent += "  ";
+    var marker = ordered ? (index++) + ". " : "- ";
+    var task = "";
+    if (li.getAttribute("data-checked") !== null){
+      task = li.getAttribute("data-checked") === "true" ? "[x] " : "[ ] ";
+    }
+    lines.push(indent + marker + task + inlineToMd(li, false).trim());
+    $$(":scope > ul, :scope > ol", li).forEach(function(sub){
+      lines.push(listToMd(sub, depth + 1));
+    });
+  });
+  return lines.join("\n");
+}
+function cellInner(cell){ return cell.querySelector(":scope > .cell") || cell; }
+function tableIsResized(table){
+  return $$("th,td", table).some(function(cell){
+    var inner = cellInner(cell);
+    return (inner.style && (inner.style.width || inner.style.height)) ||
+           cell.style.width || cell.style.height;
+  });
+}
+function tableToMd(table){
+  var rows = $$("tr", table).map(function(tr){
+    return $$("th,td", tr).map(function(cell){ return cell; });
+  }).filter(function(r){ return r.length; });
+  if (!rows.length) return "";
+  if (tableIsResized(table)){
+    /* サイズ変更した表はHTMLタグ形式で幅・高さを保持する */
+    var html = "<table>";
+    var hasHead = rows[0].some(function(c){ return c.tagName.toLowerCase() === "th"; });
+    rows.forEach(function(row, ri){
+      if (ri === 0 && hasHead) html += "\n<thead>";
+      if (ri === 1 && hasHead) html += "\n<tbody>";
+      if (ri === 0 && !hasHead) html += "\n<tbody>";
+      html += "\n<tr>";
+      row.forEach(function(cell){
+        var tag = cell.tagName.toLowerCase();
+        var inner = cellInner(cell);
+        var style = "";
+        var w = (inner.style && inner.style.width) || cell.style.width;
+        var h = (inner.style && inner.style.height) || cell.style.height;
+        var align = (inner.style && inner.style.textAlign) || cell.style.textAlign;
+        if (w) style += "width:" + w + ";";
+        if (h) style += "height:" + h + ";";
+        if (align) style += "text-align:" + align + ";";
+        var clone = inner.cloneNode(true);
+        $$("*", clone).forEach(function(n){
+          n.removeAttribute("data-anchor"); n.removeAttribute("class");
+        });
+        html += "<" + tag + (style ? ' style="' + style + '"' : "") + ">" +
+                clone.innerHTML.trim() + "</" + tag + ">";
+      });
+      html += "</tr>";
+      if (ri === 0 && hasHead) html += "\n</thead>";
+      if (ri === rows.length - 1) html += "\n</tbody>";
+    });
+    html += "\n</table>";
+    return html;
+  }
+  var cols = Math.max.apply(null, rows.map(function(r){ return r.length; }));
+  function rowText(row){
+    var cells = [];
+    for (var c = 0; c < cols; c++){
+      cells.push(row[c] ? inlineToMd(cellInner(row[c]), true).trim() : "");
+    }
+    return "| " + cells.join(" | ") + " |";
+  }
+  var aligns = [];
+  for (var c2 = 0; c2 < cols; c2++){
+    var cell = rows[0][c2];
+    var align = cell ? ((cellInner(cell).style && cellInner(cell).style.textAlign) || "") : "";
+    aligns.push(align === "center" ? ":---:" : align === "right" ? "---:" : align === "left" ? ":---" : "---");
+  }
+  var lines = [rowText(rows[0]), "| " + aligns.join(" | ") + " |"];
+  rows.slice(1).forEach(function(row){ lines.push(rowText(row)); });
+  return lines.join("\n");
+}
+function blockToMd(el){
+  var tag = el.tagName.toLowerCase();
+  if (/^h[1-6]$/.test(tag)){
+    var hashes = "";
+    for (var i = 0; i < Number(tag.charAt(1)); i++) hashes += "#";
+    return hashes + " " + inlineToMd(el, false).trim();
+  }
+  if (tag === "p" || tag === "div"){
+    if (el.classList.contains("table-wrap")){
+      var t = el.querySelector("table");
+      return t ? tableToMd(t) : "";
+    }
+    var table = el.querySelector(":scope > table");
+    if (table) return tableToMd(table);
+    return inlineToMd(el, false).trim();
+  }
+  if (tag === "ul" || tag === "ol") return listToMd(el, 0);
+  if (tag === "blockquote"){
+    var inner = blocksToMd(el);
+    return inner.split("\n").map(function(l){ return l ? "> " + l : ">"; }).join("\n");
+  }
+  if (tag === "pre"){
+    var code = el.querySelector("code");
+    var lang = "";
+    if (code && code.className){
+      var m = code.className.match(/language-(\S+)/);
+      if (m) lang = m[1];
+    }
+    return "```" + lang + "\n" + el.textContent.replace(/\n$/, "") + "\n```";
+  }
+  if (tag === "hr") return "---";
+  if (tag === "table") return tableToMd(el);
+  if (tag === "figure" || tag === "section" || tag === "article") return blocksToMd(el);
+  return inlineToMd(el, false).trim();
+}
+function blocksToMd(root){
+  var parts = [];
+  Array.prototype.forEach.call(root.childNodes, function(node){
+    if (node.nodeType === 3){
+      var t = node.textContent.trim();
+      if (t) parts.push(escMdText(t, false));
+    } else if (node.nodeType === 1){
+      var md = blockToMd(node);
+      if (md.trim() !== "" || node.tagName.toLowerCase() === "hr") parts.push(md);
+    }
+  });
+  return parts.join("\n\n");
+}
+function editorToMarkdown(){ return blocksToMd(editor).trim() + "\n"; }
+
+/* ================= ダウンロード ================= */
+function downloadBlob(content, filename, type){
+  var blob = new Blob([content], { type: type || "text/plain;charset=utf-8" });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement("a");
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function(){ URL.revokeObjectURL(url); }, 1500);
+}
+/* ================= 付箋 ================= */
+function applyNoteColor(el, colorKey){
+  var c = COLORS[colorKey] || COLORS.yellow;
+  el.dataset.color = COLORS[colorKey] ? colorKey : "yellow";
+  el.style.setProperty("--note-bg", c.bg);
+  el.style.setProperty("--note-head", c.head);
+  $$(".swatch", el).forEach(function(sw){
+    sw.classList.toggle("active", sw.dataset.color === el.dataset.color);
+  });
+}
+function createNote(data, opts){
+  opts = opts || {};
+  var id = data.id || uid("note");
+  var el = document.createElement("section");
+  el.className = "note";
+  el.dataset.id = id;
+  el.style.left = (data.x || 24) + "px";
+  el.style.top = (data.y || 24) + "px";
+  if (data.width) el.style.width = data.width + "px";
+  if (data.height) el.style.height = data.height + "px";
+  el.style.zIndex = ++zCounter;
+  el.setAttribute("aria-label", "付箋");
+  var swatches = COLOR_KEYS.map(function(k){
+    return '<button type="button" class="swatch" data-color="' + k + '" title="色：' + COLORS[k].label +
+           '" aria-label="付箋の色を' + COLORS[k].label + 'にする" style="background:' + COLORS[k].head + '"></button>';
+  }).join("");
+  el.innerHTML =
+    '<div class="note-head" title="ドラッグで移動">' +
+      '<span class="note-grip" aria-hidden="true"><i></i><i></i><i></i></span>' +
+      '<button type="button" class="note-arrow-btn" title="この付箋から本文へ矢印を引く／付け替える">' +
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20 C 10 20, 12 6, 19 5"/><path d="M14 3 L19.5 4.5 L18 10"/></svg>矢印</button>' +
+      '<button type="button" class="arrow-clear" title="矢印を消します">矢印×</button>' +
+      '<button type="button" class="note-delete-btn" title="この付箋を削除" aria-label="付箋を削除">' +
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M5 5 L19 19 M19 5 L5 19"/></svg></button>' +
+    "</div>" +
+    '<div class="note-palette">' + swatches + "</div>" +
+    '<textarea placeholder="コメントを入力…" aria-label="付箋のテキスト"></textarea>';
+  var textarea = el.querySelector("textarea");
+  textarea.value = data.text || "";
+  notesLayer.appendChild(el);
+  var record = { el: el, arrow: data.arrow || null, anchor: data.anchor || null };
+  notes.set(id, record);
+  applyNoteColor(el, data.color || "yellow");
+  el.classList.toggle("has-arrow", !!record.arrow);
+
+  el.addEventListener("pointerdown", function(){ selectNote(id); }, true);
+  textarea.addEventListener("input", function(){ scheduleSave(); });
+  $$(".swatch", el).forEach(function(sw){
+    sw.addEventListener("click", function(){
+      applyNoteColor(el, sw.dataset.color);
+      drawArrows(); scheduleSave();
+    });
+  });
+  el.querySelector(".note-delete-btn").addEventListener("click", function(){
+    deleteNote(id);
+  });
+  el.querySelector(".note-arrow-btn").addEventListener("click", function(){
+    startArrowMode(id);
+  });
+  el.querySelector(".arrow-clear").addEventListener("click", function(){
+    record.arrow = null;
+    el.classList.remove("has-arrow");
+    drawArrows(); scheduleSave();
+    setHint("矢印を消しました。");
+  });
+  setupNoteDrag(record);
+  if (window.ResizeObserver){
+    var first = true;
+    var ro = new ResizeObserver(function(){
+      if (first){ first = false; return; }
+      drawArrows(); scheduleSave();
+    });
+    ro.observe(el);
+    record._ro = ro;
+  }
+  updateNoteStatus();
+  if (opts.focus) setTimeout(function(){ textarea.focus(); }, 30);
+  return record;
+}
+function deleteNote(id){
+  var record = notes.get(id);
+  if (!record) return;
+  if (record._ro) record._ro.disconnect();
+  record.el.remove();
+  notes.delete(id);
+  if (selectedNoteId === id) selectedNoteId = null;
+  if (arrowModeNoteId === id) cancelArrowMode();
+  drawArrows(); updateNoteStatus(); scheduleSave();
+  setHint("付箋を削除しました。");
+}
+function selectNote(id){
+  selectedNoteId = id;
+  notes.forEach(function(record, nid){
+    record.el.classList.toggle("selected", nid === id);
+    if (nid === id) record.el.style.zIndex = ++zCounter;
+  });
+  updateNoteStatus();
+  drawArrows();
+}
+function setupNoteDrag(record){
+  var head = record.el.querySelector(".note-head");
+  head.addEventListener("pointerdown", function(ev){
+    if (ev.target.closest("button")) return;
+    ev.preventDefault();
+    var startX = ev.clientX, startY = ev.clientY;
+    var origLeft = record.el.offsetLeft, origTop = record.el.offsetTop;
+    head.setPointerCapture(ev.pointerId);
+    function move(e){
+      var maxLeft = Math.max(0, stage.clientWidth - 64);
+      record.el.style.left = clamp(origLeft + (e.clientX - startX), 0, maxLeft) + "px";
+      record.el.style.top = Math.max(0, origTop + (e.clientY - startY)) + "px";
+      drawArrows();
+    }
+    function up(){
+      head.removeEventListener("pointermove", move);
+      head.removeEventListener("pointerup", up);
+      head.removeEventListener("pointercancel", up);
+      updateNoteAnchor(record);
+      drawArrows(); scheduleSave();
+    }
+    head.addEventListener("pointermove", move);
+    head.addEventListener("pointerup", up);
+    head.addEventListener("pointercancel", up);
+  });
+}
+function addNoteAt(x, y, opts){
+  opts = opts || {};
+  var width = 220;
+  var record = createNote({
+    x: clamp(x, 4, Math.max(4, stage.clientWidth - width - 8)),
+    y: Math.max(4, y),
+    color: COLOR_KEYS[notes.size % COLOR_KEYS.length],
+    text: ""
+  }, { focus: opts.focus !== false });
+  selectNote(record.el.dataset.id);
+  updateNoteAnchor(record);
+  drawArrows(); scheduleSave();
+  return record;
+}
+
+/* ---------- 相対位置アンカー（ズレ防止） ---------- */
+function topLevelBlocks(){
+  ensureAnchors();
+  return Array.prototype.slice.call(editor.children).filter(function(el){
+    return el.getBoundingClientRect().height > 0;
+  });
+}
+function updateNoteAnchor(record){
+  var blocks = topLevelBlocks();
+  if (!blocks.length){ record.anchor = null; return; }
+  var cx = record.el.offsetLeft + record.el.offsetWidth / 2;
+  var cy = record.el.offsetTop + record.el.offsetHeight / 2;
+  var best = null, bestDist = Infinity;
+  blocks.forEach(function(block){
+    var r = rectInStage(block);
+    var dx = cx < r.left ? r.left - cx : (cx > r.right ? cx - r.right : 0);
+    var dy = cy < r.top ? r.top - cy : (cy > r.bottom ? cy - r.bottom : 0);
+    var dist = dx * dx + dy * dy;
+    if (dist < bestDist){ bestDist = dist; best = { block: block, rect: r }; }
+  });
+  if (!best) return;
+  record.anchor = {
+    id: best.block.getAttribute("data-anchor"),
+    relX: best.rect.width ? (record.el.offsetLeft - best.rect.left) / best.rect.width : 0,
+    relY: best.rect.height ? (record.el.offsetTop - best.rect.top) / best.rect.height : 0,
+    offsetY: record.el.offsetTop - best.rect.top
+  };
+}
+function repositionNotesFromAnchors(onlyY){
+  notes.forEach(function(record){
+    if (!record.anchor) return;
+    var target = findAnchor(record.anchor.id);
+    if (!target) return;
+    var r = rectInStage(target);
+    if (!onlyY && typeof record.anchor.relX === "number"){
+      var maxLeft = Math.max(0, stage.clientWidth - 64);
+      record.el.style.left = clamp(r.left + record.anchor.relX * r.width, 0, maxLeft) + "px";
+    }
+    var offsetY = typeof record.anchor.offsetY === "number"
+      ? record.anchor.offsetY
+      : (record.anchor.relY || 0) * r.height;
+    record.el.style.top = Math.max(0, r.top + offsetY) + "px";
+  });
+}
+function serializeNotes(){
+  var list = [];
+  notes.forEach(function(record, id){
+    updateNoteAnchor(record);
+    var el = record.el;
+    list.push({
+      id: id,
+      x: Math.round(el.offsetLeft),
+      y: Math.round(el.offsetTop),
+      width: Math.round(el.offsetWidth),
+      height: Math.round(el.offsetHeight),
+      color: el.dataset.color || "yellow",
+      text: el.querySelector("textarea").value,
+      anchor: record.anchor,
+      editorRel: {
+        x: stage.clientWidth ? el.offsetLeft / stage.clientWidth : 0,
+        y: stage.clientHeight ? el.offsetTop / stage.clientHeight : 0
+      },
+      arrow: record.arrow
+    });
+  });
+  return list;
+}
+function restoreNotes(list){
+  Array.prototype.slice.call(notes.keys()).forEach(function(id){
+    var record = notes.get(id);
+    if (record && record._ro) record._ro.disconnect();
+    if (record) record.el.remove();
+  });
+  notes.clear();
+  selectedNoteId = null;
+  (list || []).forEach(function(data){
+    if (!data || typeof data !== "object") return;
+    var x = typeof data.x === "number" ? data.x : 24;
+    var y = typeof data.y === "number" ? data.y : 24;
+    if (data.editorRel && stage.clientWidth &&
+        (!data.anchor || !findAnchor(data.anchor.id))){
+      /* アンカー要素が見つからない場合はエディタ全体への比率で復元 */
+      if (typeof data.editorRel.x === "number") x = data.editorRel.x * stage.clientWidth;
+    }
+    createNote({
+      id: data.id, x: x, y: y,
+      width: data.width, height: data.height,
+      color: data.color, text: data.text,
+      anchor: data.anchor || null,
+      arrow: data.arrow || null
+    });
+  });
+  repositionNotesFromAnchors(false);
+  drawArrows(); updateNoteStatus();
+}
+
+/* ================= ガイドライン矢印 ================= */
+function arrowTargetPoint(arrow){
+  if (!arrow) return null;
+  var target = findAnchor(arrow.anchorId);
+  if (target){
+    var r = rectInStage(target);
+    return { x: r.left + (arrow.relX || 0) * r.width,
+             y: r.top + (arrow.relY || 0) * r.height };
+  }
+  if (arrow.editorRel && stage.clientWidth){
+    return { x: arrow.editorRel.x * stage.clientWidth,
+             y: arrow.editorRel.y * stage.clientHeight };
+  }
+  return { x: arrow.x || 0, y: arrow.y || 0 };
+}
+function setArrowTarget(record, clientX, clientY){
+  var p = stagePoint(clientX, clientY);
+  var el = document.elementFromPoint(clientX, clientY);
+  var anchorEl = null;
+  if (el && editor.contains(el)){
+    anchorEl = el.closest("[data-anchor]") || el.closest("td,th,li,p,h1,h2,h3,h4,h5,h6,blockquote,pre,.table-wrap");
+    if (anchorEl && !anchorEl.getAttribute("data-anchor")){
+      anchorEl.setAttribute("data-anchor", uid("a"));
+    }
+  }
+  var arrow = {
+    x: Math.round(p.x), y: Math.round(p.y),
+    editorRel: {
+      x: stage.clientWidth ? p.x / stage.clientWidth : 0,
+      y: stage.clientHeight ? p.y / stage.clientHeight : 0
+    },
+    anchorId: null, relX: 0, relY: 0
+  };
+  if (anchorEl){
+    var r = rectInStage(anchorEl);
+    arrow.anchorId = anchorEl.getAttribute("data-anchor");
+    arrow.relX = r.width ? clamp((p.x - r.left) / r.width, 0, 1) : 0;
+    arrow.relY = r.height ? clamp((p.y - r.top) / r.height, 0, 1) : 0;
+  }
+  record.arrow = arrow;
+  record.el.classList.add("has-arrow");
+}
+function drawArrows(){
+  var w = stage.clientWidth, h = stage.clientHeight;
+  svg.setAttribute("width", w);
+  svg.setAttribute("height", h);
+  svg.setAttribute("viewBox", "0 0 " + w + " " + h);
+  while (svg.firstChild) svg.removeChild(svg.firstChild);
+  notes.forEach(function(record, id){
+    if (!record.arrow) return;
+    var end = arrowTargetPoint(record.arrow);
+    if (!end) return;
+    var el = record.el;
+    var cx = el.offsetLeft + el.offsetWidth / 2;
+    var cy = el.offsetTop + el.offsetHeight / 2;
+    /* 付箋の縁のうち、矢印先に最も近い点から出す */
+    var dx = end.x - cx, dy = end.y - cy;
+    var sx, sy;
+    if (Math.abs(dx) * el.offsetHeight > Math.abs(dy) * el.offsetWidth){
+      sx = dx >= 0 ? el.offsetLeft + el.offsetWidth : el.offsetLeft;
+      sy = clamp(cy + dy * (el.offsetWidth / 2) / Math.max(1, Math.abs(dx)),
+                 el.offsetTop + 14, el.offsetTop + el.offsetHeight - 14);
+    } else {
+      sy = dy >= 0 ? el.offsetTop + el.offsetHeight : el.offsetTop;
+      sx = clamp(cx + dx * (el.offsetHeight / 2) / Math.max(1, Math.abs(dy)),
+                 el.offsetLeft + 14, el.offsetLeft + el.offsetWidth - 14);
+    }
+    var bend = clamp(Math.hypot(end.x - sx, end.y - sy) * 0.38, 36, 220);
+    var c1x, c1y, c2x, c2y;
+    if (Math.abs(end.x - sx) >= Math.abs(end.y - sy)){
+      var dirX = end.x >= sx ? 1 : -1;
+      c1x = sx + bend * dirX; c1y = sy;
+      c2x = end.x - bend * dirX; c2y = end.y;
+    } else {
+      var dirY = end.y >= sy ? 1 : -1;
+      c1x = sx; c1y = sy + bend * dirY;
+      c2x = end.x; c2y = end.y - bend * dirY;
+    }
+    var color = (COLORS[el.dataset.color] || COLORS.yellow).dark;
+    var path = document.createElementNS(SVGNS, "path");
+    path.setAttribute("d", "M " + sx + " " + sy + " C " + c1x + " " + c1y + ", " +
+                           c2x + " " + c2y + ", " + end.x + " " + end.y);
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", color);
+    path.setAttribute("stroke-width", selectedNoteId === id ? "3.2" : "2.4");
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("opacity", "0.92");
+    var title = document.createElementNS(SVGNS, "title");
+    title.textContent = "クリックで付箋を選択";
+    path.appendChild(title);
+    path.addEventListener("click", function(){ selectNote(id); drawArrows(); });
+    svg.appendChild(path);
+    /* 矢じり */
+    var angle = Math.atan2(end.y - c2y, end.x - c2x);
+    var ah = 13, spread = 0.46;
+    var p1 = (end.x - ah * Math.cos(angle - spread)) + "," + (end.y - ah * Math.sin(angle - spread));
+    var p2 = (end.x - ah * Math.cos(angle + spread)) + "," + (end.y - ah * Math.sin(angle + spread));
+    var head = document.createElementNS(SVGNS, "polygon");
+    head.setAttribute("points", end.x + "," + end.y + " " + p1 + " " + p2);
+    head.setAttribute("fill", color);
+    svg.appendChild(head);
+    /* 先端ハンドル（ドラッグで付け替え／ダブルクリックで削除） */
+    var handle = document.createElementNS(SVGNS, "circle");
+    handle.setAttribute("cx", end.x); handle.setAttribute("cy", end.y);
+    handle.setAttribute("r", "8");
+    handle.setAttribute("fill", "#ffffff");
+    handle.setAttribute("stroke", color);
+    handle.setAttribute("stroke-width", "2.6");
+    handle.setAttribute("class", "target-handle" + (selectedNoteId === id ? " active" : ""));
+    var htitle = document.createElementNS(SVGNS, "title");
+    htitle.textContent = "ドラッグで矢印の先を移動／ダブルクリックで矢印を削除";
+    handle.appendChild(htitle);
+    handle.addEventListener("pointerdown", function(ev){
+      ev.preventDefault(); ev.stopPropagation();
+      selectNote(id);
+      handle.setPointerCapture(ev.pointerId);
+      function move(e){
+        setArrowTarget(record, e.clientX, e.clientY);
+        drawArrows();
+      }
+      function up(){
+        handle.removeEventListener("pointermove", move);
+        handle.removeEventListener("pointerup", up);
+        handle.removeEventListener("pointercancel", up);
+        drawArrows(); scheduleSave();
+      }
+      handle.addEventListener("pointermove", move);
+      handle.addEventListener("pointerup", up);
+      handle.addEventListener("pointercancel", up);
+    });
+    handle.addEventListener("dblclick", function(ev){
+      ev.preventDefault(); ev.stopPropagation();
+      record.arrow = null;
+      record.el.classList.remove("has-arrow");
+      drawArrows(); scheduleSave();
+      setHint("矢印を消しました。");
+    });
+    svg.appendChild(handle);
+  });
+}
+function startArrowMode(id){
+  selectNote(id);
+  arrowModeNoteId = id;
+  document.body.classList.add("arrow-mode");
+  setHint("矢印の先にしたい本文・表の位置をクリックしてください（Escで取消）。");
+}
+function cancelArrowMode(){
+  arrowModeNoteId = null;
+  document.body.classList.remove("arrow-mode");
+  setHint(DEFAULT_HINT);
+}
+stage.addEventListener("click", function(ev){
+  if (!arrowModeNoteId) return;
+  if (ev.target.closest(".note")) return;
+  ev.preventDefault(); ev.stopPropagation();
+  var record = notes.get(arrowModeNoteId);
+  if (record){
+    setArrowTarget(record, ev.clientX, ev.clientY);
+    drawArrows(); scheduleSave();
+    setHint("矢印を引きました。先端の丸はドラッグで動かせます。");
+  }
+  arrowModeNoteId = null;
+  document.body.classList.remove("arrow-mode");
+}, true);
+stage.addEventListener("dblclick", function(ev){
+  if (arrowModeNoteId) return;
+  if (ev.target.closest(".note")) return;
+  if (ev.target.closest("#arrows")) return;
+  ev.preventDefault();
+  var p = stagePoint(ev.clientX, ev.clientY);
+  addNoteAt(p.x + 18, p.y - 20);
+  setHint("付箋を追加しました。上のバーでドラッグ移動、右下角でサイズ変更できます。");
+});
+/* ================= 保存・復元 ================= */
+var dirty = false;
+function cleanEditorHtml(){
+  var clone = editor.cloneNode(true);
+  $$(".selected-cell", clone).forEach(function(n){ n.classList.remove("selected-cell"); });
+  $$("[contenteditable]", clone).forEach(function(n){ n.removeAttribute("contenteditable"); });
+  return clone.innerHTML;
+}
+function currentState(){
+  ensureAnchors();
+  return {
+    version: 1,
+    savedAt: Date.now(),
+    html: cleanEditorHtml(),
+    notes: serializeNotes()
+  };
+}
+function scheduleSave(){
+  dirty = true;
+  setSaveStatus("自動保存：編集中…", "dirty");
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveNow, 450);
+}
+function saveNow(){
+  clearTimeout(saveTimer);
+  var state = currentState();
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    storageOK = true;
+    dirty = false;
+    var t = new Date(state.savedAt);
+    var hh = ("0" + t.getHours()).slice(-2), mm = ("0" + t.getMinutes()).slice(-2),
+        ss = ("0" + t.getSeconds()).slice(-2);
+    setSaveStatus("自動保存済み " + hh + ":" + mm + ":" + ss + "（このブラウザに保存）", "");
+  } catch (err) {
+    storageOK = false;
+    setSaveStatus("自動保存できません（この環境では保存領域が使えません）。MD／JSON保存をご利用ください", "error");
+  }
+  drawArrows();
+}
+function readStoredState(){
+  try {
+    var raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (err) { storageOK = false; return null; }
+}
+function applyState(state){
+  editor.innerHTML = sanitizeHtmlFragment(state.html || "");
+  ensureAnchors();
+  restoreNotes(state.notes || []);
+  clearSelectedCell();
+  drawArrows();
+}
+
+/* ================= サンプル ================= */
+var SAMPLE_MD = [
+  "# ビジュアル Markdown & 付箋エディタ",
+  "",
+  "この画面は **そのまま直接編集** できます。見出しやリスト、表のセルをクリックして書き換えてみてください。編集内容と付箋はブラウザに自動保存され、ページを閉じても次回そのまま復元されます。",
+  "",
+  "## できること",
+  "",
+  "- **MD読込** で `.md` ファイルを表示し、**MD保存** で書き出す",
+  "- 画面を **ダブルクリック** すると吹き出し付箋が増える（ドラッグ移動・色変更・右下角でサイズ変更）",
+  "- 付箋の **矢印ボタン** から、本文や表の任意の位置へ曲線矢印を引ける",
+  "- 付箋は **JSON保存／読込** で位置・色・矢印先ごと持ち運べる",
+  "- [x] まずはこの文章を書き換えてみる",
+  "- [ ] 付箋を1枚追加して、矢印を引いてみる",
+  "",
+  "## 表の操作",
+  "",
+  "セルをクリックすると、ツールバーの「行＋／行－／列＋／列－」が使えます。セルの **右下角をドラッグ** すると縦横の大きさを自由に変えられ、サイズを変えた表はMD保存時にHTML形式で幅・高さが保持されます。",
+  "",
+  "| 項目 | 内容 | 状態 |",
+  "| :--- | :--- | ---: |",
+  "| Markdown編集 | 直接入力・書式ボタン | 対応済み |",
+  "| 付箋 | 移動・色・リサイズ | 対応済み |",
+  "| 矢印 | 曲線ガイドライン | 対応済み |",
+  "",
+  "> 付箋と矢印は、紐づく要素からの相対位置でも保存されます。画面幅を変えたりJSONを読み直したりしても、ずれにくい仕組みです。",
+  "",
+  "## コードもそのまま",
+  "",
+  "インラインの `code` や、コードブロックも表示・編集できます。",
+  "",
+  "```js",
+  "const note = addNote(\"ここにコメント\");",
+  "note.arrowTo(tableCell);",
+  "```",
+  "",
+  "---",
+  "",
+  "使い終わったら **初期化** ボタンで、この初期状態に戻せます。"
+].join("\n");
+
+function createSampleNote(saveAfter){
+  var wrap = editor.querySelector(".table-wrap");
+  var cell = editor.querySelector("tbody td");
+  var y = 120;
+  if (wrap) y = Math.max(24, rectInStage(wrap).top - 130);
+  var x = clamp(stage.clientWidth * 0.66, 24, Math.max(24, stage.clientWidth - 252));
+  var record = createNote({
+    x: x, y: y, width: 240, height: 198, color: "yellow",
+    text: "吹き出し付箋の見本です。ドラッグで移動、右下角で大きさ変更できます。"
+  });
+  if (cell){
+    ensureAnchors();
+    var r = rectInStage(cell);
+    record.arrow = {
+      anchorId: cell.getAttribute("data-anchor"),
+      relX: 0.5, relY: 0.5,
+      x: Math.round(r.left + r.width / 2),
+      y: Math.round(r.top + r.height / 2),
+      editorRel: {
+        x: stage.clientWidth ? (r.left + r.width / 2) / stage.clientWidth : 0,
+        y: stage.clientHeight ? (r.top + r.height / 2) / stage.clientHeight : 0
+      }
+    };
+    record.el.classList.add("has-arrow");
+  }
+  updateNoteAnchor(record);
+  selectNote(record.el.dataset.id);
+  drawArrows();
+  if (saveAfter) saveNow();
+}
+function loadSample(saveAfter){
+  restoreNotes([]);
+  renderMarkdown(SAMPLE_MD);
+  requestAnimationFrame(function(){ createSampleNote(saveAfter); });
+}
+
+/* ================= モーダル ================= */
+var modalResolve = null;
+function openModal(title, bodyHtml, okText, danger){
+  $("#modal-title").textContent = title;
+  $("#modal-body").innerHTML = bodyHtml;
+  var ok = $("#modal-ok");
+  ok.textContent = okText || "OK";
+  ok.className = "ok" + (danger ? " danger" : "");
+  $("#modal-overlay").classList.add("open");
+  var first = $("#modal-body input");
+  setTimeout(function(){ (first || ok).focus(); if (first && first.select) first.select(); }, 30);
+  return new Promise(function(resolve){ modalResolve = resolve; });
+}
+function closeModal(result){
+  $("#modal-overlay").classList.remove("open");
+  if (modalResolve){ var r = modalResolve; modalResolve = null; r(result); }
+}
+$("#modal-ok").addEventListener("click", function(){ closeModal(true); });
+$("#modal-cancel").addEventListener("click", function(){ closeModal(false); });
+$("#modal-overlay").addEventListener("click", function(ev){
+  if (ev.target === this) closeModal(false);
+});
+$("#modal").addEventListener("keydown", function(ev){
+  if (ev.key === "Enter" && ev.target.tagName === "INPUT"){ ev.preventDefault(); closeModal(true); }
+});
+
+/* ================= 選択セル・表操作 ================= */
+function clearSelectedCell(){
+  if (selectedCell) selectedCell.classList.remove("selected-cell");
+  selectedCell = null;
+  ["btn-row-add","btn-row-del","btn-col-add","btn-col-del"].forEach(function(id){
+    document.getElementById(id).disabled = true;
+  });
+  $("#cell-status").textContent = "セル未選択（表のセルをクリックすると行・列操作が使えます）";
+}
+function setSelectedCell(cell){
+  if (selectedCell && selectedCell !== cell) selectedCell.classList.remove("selected-cell");
+  selectedCell = cell;
+  if (!cell){ clearSelectedCell(); return; }
+  cell.classList.add("selected-cell");
+  ["btn-row-add","btn-row-del","btn-col-add","btn-col-del"].forEach(function(id){
+    document.getElementById(id).disabled = false;
+  });
+  var row = cell.parentElement;
+  var rows = $$("tr", cell.closest("table"));
+  $("#cell-status").textContent =
+    "選択セル：" + (rows.indexOf(row) + 1) + " 行目 / " + (cell.cellIndex + 1) + " 列目" +
+    "（セル右下角ドラッグでサイズ変更）";
+}
+document.addEventListener("selectionchange", function(){
+  var sel = window.getSelection();
+  if (!sel || !sel.anchorNode) return;
+  var node = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
+  if (!node || !editor.contains(node)) return;
+  var cell = node.closest ? node.closest("td,th") : null;
+  if (cell && editor.contains(cell)) setSelectedCell(cell);
+  else if (selectedCell) clearSelectedCell();
+});
+function createCell(tag, text){
+  var cell = document.createElement(tag);
+  var inner = document.createElement("div");
+  inner.className = "cell";
+  inner.textContent = text || "";
+  cell.appendChild(inner);
+  return cell;
+}
+function focusCell(cell){
+  if (!cell) return;
+  setSelectedCell(cell);
+  var inner = cellInner(cell);
+  var range = document.createRange();
+  range.selectNodeContents(inner);
+  range.collapse(false);
+  var sel = window.getSelection();
+  sel.removeAllRanges(); sel.addRange(range);
+  editor.focus();
+}
+function tableContext(){
+  if (!selectedCell) return null;
+  var table = selectedCell.closest("table");
+  if (!table) return null;
+  return { table: table, row: selectedCell.parentElement,
+           col: selectedCell.cellIndex, rows: $$("tr", table) };
+}
+$("#btn-row-add").addEventListener("click", function(){
+  var ctx = tableContext(); if (!ctx) return;
+  var cols = ctx.row.children.length;
+  var tr = document.createElement("tr");
+  for (var i = 0; i < cols; i++) tr.appendChild(createCell("td", ""));
+  if (ctx.row.parentElement.tagName.toLowerCase() === "thead"){
+    var tbody = ctx.table.querySelector("tbody");
+    if (!tbody){ tbody = document.createElement("tbody"); ctx.table.appendChild(tbody); }
+    tbody.insertBefore(tr, tbody.firstChild);
+  } else {
+    ctx.row.after(tr);
+  }
+  ensureAnchors(); focusCell(tr.children[ctx.col]); drawArrows(); scheduleSave();
+});
+$("#btn-row-del").addEventListener("click", function(){
+  var ctx = tableContext(); if (!ctx) return;
+  if (ctx.rows.length <= 1){ setHint("最後の1行は削除できません。表ごと消す場合は選択して削除してください。"); return; }
+  var idx = ctx.rows.indexOf(ctx.row);
+  var nextRow = ctx.rows[idx + 1] || ctx.rows[idx - 1];
+  ctx.row.remove();
+  focusCell(nextRow.children[Math.min(ctx.col, nextRow.children.length - 1)]);
+  drawArrows(); scheduleSave();
+});
+$("#btn-col-add").addEventListener("click", function(){
+  var ctx = tableContext(); if (!ctx) return;
+  var newCell = null;
+  ctx.rows.forEach(function(row){
+    var ref = row.children[ctx.col];
+    var tag = ref && ref.tagName.toLowerCase() === "th" ? "th" : "td";
+    var cell = createCell(tag, "");
+    if (ref) ref.after(cell); else row.appendChild(cell);
+    if (row === ctx.row) newCell = cell;
+  });
+  ensureAnchors(); focusCell(newCell); drawArrows(); scheduleSave();
+});
+$("#btn-col-del").addEventListener("click", function(){
+  var ctx = tableContext(); if (!ctx) return;
+  if (ctx.row.children.length <= 1){ setHint("最後の1列は削除できません。"); return; }
+  var target = null;
+  ctx.rows.forEach(function(row){
+    var cell = row.children[ctx.col];
+    if (row === ctx.row){
+      target = row.children[ctx.col + 1] || row.children[ctx.col - 1];
+    }
+    if (cell) cell.remove();
+  });
+  focusCell(target); drawArrows(); scheduleSave();
+});
+
+/* ================= 書式・挿入 ================= */
+function savedRange(){
+  var sel = window.getSelection();
+  if (sel && sel.rangeCount && editor.contains(sel.anchorNode)){
+    return sel.getRangeAt(0).cloneRange();
+  }
+  return null;
+}
+function restoreRange(range){
+  editor.focus();
+  var sel = window.getSelection();
+  sel.removeAllRanges();
+  if (range) sel.addRange(range);
+  else {
+    var r = document.createRange();
+    r.selectNodeContents(editor); r.collapse(false);
+    sel.addRange(r);
+  }
+}
+function topBlockOf(node){
+  var el = node && node.nodeType === 1 ? node : (node ? node.parentElement : null);
+  while (el && el.parentElement !== editor) el = el.parentElement;
+  return el && el.parentElement === editor ? el : null;
+}
+$$("#toolbar button").forEach(function(btn){
+  btn.addEventListener("mousedown", function(ev){ ev.preventDefault(); });
+});
+$$("[data-format]").forEach(function(btn){
+  btn.addEventListener("click", function(){
+    restoreRange(savedRange());
+    document.execCommand("formatBlock", false, btn.dataset.format);
+    ensureAnchors(); drawArrows(); scheduleSave();
+  });
+});
+$$("[data-cmd]").forEach(function(btn){
+  btn.addEventListener("click", function(){
+    restoreRange(savedRange());
+    document.execCommand(btn.dataset.cmd, false, null);
+    ensureAnchors(); drawArrows(); scheduleSave();
+  });
+});
+$("#btn-code").addEventListener("click", function(){
+  var range = savedRange();
+  restoreRange(range);
+  var sel = window.getSelection();
+  var r = sel.getRangeAt(0);
+  var code = document.createElement("code");
+  if (r.collapsed){
+    code.textContent = "code";
+    r.insertNode(code);
+    var nr = document.createRange();
+    nr.selectNodeContents(code);
+    sel.removeAllRanges(); sel.addRange(nr);
+  } else {
+    try { r.surroundContents(code); }
+    catch (err) {
+      code.appendChild(r.extractContents());
+      r.insertNode(code);
+    }
+  }
+  drawArrows(); scheduleSave();
+});
+$("#btn-link").addEventListener("click", function(){
+  var range = savedRange();
+  openModal("リンクを挿入",
+    '<label>URL <input type="url" id="link-url" placeholder="https://example.com"></label>' +
+    "<p>文字を選択してから押すと、その文字にリンクが付きます。</p>",
+    "挿入").then(function(ok){
+    if (!ok) return;
+    var url = $("#link-url").value.trim();
+    if (!url) return;
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) url = "https://" + url;
+    restoreRange(range);
+    var sel = window.getSelection();
+    if (sel.isCollapsed){
+      var a = document.createElement("a");
+      a.href = url; a.textContent = url;
+      a.target = "_blank"; a.rel = "noopener noreferrer";
+      sel.getRangeAt(0).insertNode(a);
+    } else {
+      document.execCommand("createLink", false, url);
+    }
+    drawArrows(); scheduleSave();
+  });
+});
+$("#btn-table-new").addEventListener("click", function(){
+  var range = savedRange();
+  openModal("表を作成",
+    '<label>行数 <input type="number" id="table-rows" value="3" min="1" max="30"></label>' +
+    '<label>列数 <input type="number" id="table-cols" value="3" min="1" max="12"></label>' +
+    '<label><input type="checkbox" id="table-header" checked> 1行目を見出しにする</label>',
+    "作成").then(function(ok){
+    if (!ok) return;
+    var rowCount = clamp(parseInt($("#table-rows").value, 10) || 3, 1, 30);
+    var colCount = clamp(parseInt($("#table-cols").value, 10) || 3, 1, 12);
+    var hasHeader = $("#table-header").checked;
+    var wrap = document.createElement("div");
+    wrap.className = "table-wrap";
+    var table = document.createElement("table");
+    var startRow = 0;
+    if (hasHeader){
+      var thead = document.createElement("thead");
+      var htr = document.createElement("tr");
+      for (var c = 0; c < colCount; c++) htr.appendChild(createCell("th", "見出し" + (c + 1)));
+      thead.appendChild(htr); table.appendChild(thead);
+      startRow = 1;
+    }
+    var tbody = document.createElement("tbody");
+    for (var r = startRow; r < rowCount; r++){
+      var tr = document.createElement("tr");
+      for (var c2 = 0; c2 < colCount; c2++) tr.appendChild(createCell("td", ""));
+      tbody.appendChild(tr);
+    }
+    table.appendChild(tbody);
+    wrap.appendChild(table);
+    var anchorBlock = range ? topBlockOf(range.startContainer) : null;
+    if (anchorBlock && anchorBlock.textContent.trim() === "" &&
+        !anchorBlock.querySelector("table")){
+      anchorBlock.replaceWith(wrap);
+    } else if (anchorBlock){
+      anchorBlock.after(wrap);
+    } else {
+      editor.appendChild(wrap);
+    }
+    if (!wrap.nextElementSibling){
+      var p = document.createElement("p");
+      p.innerHTML = "<br>";
+      wrap.after(p);
+    }
+    ensureAnchors();
+    focusCell(table.querySelector("th,td"));
+    wrap.scrollIntoView({ block: "center", behavior: "smooth" });
+    drawArrows(); scheduleSave();
+    setHint("表を作成しました。セルをクリックすると行・列の追加と削除ができます。");
+  });
+});
+
+/* ================= ファイル入出力 ================= */
+$("#btn-md-save").addEventListener("click", function(){
+  downloadBlob(editorToMarkdown(), "document.md", "text/markdown;charset=utf-8");
+  setHint("Markdownファイルをダウンロードしました（サイズ変更した表はHTML形式で保持されます）。");
+});
+$("#btn-md-load").addEventListener("click", function(){ $("#file-md").click(); });
+$("#file-md").addEventListener("change", function(){
+  var file = this.files && this.files[0];
+  this.value = "";
+  if (!file) return;
+  var keptNotes = serializeNotes();
+  file.text().then(function(text){
+    renderMarkdown(text);
+    restoreNotes(keptNotes);
+    drawArrows(); scheduleSave();
+    setHint("「" + file.name + "」を読み込みました。付箋はそのまま残しています（不要なら個別に削除してください）。");
+  }).catch(function(){
+    setHint("ファイルの読み込みに失敗しました。");
+  });
+});
+$("#btn-json-save").addEventListener("click", function(){
+  var payload = {
+    app: "visual-markdown-sticky-editor",
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    notes: serializeNotes()
+  };
+  downloadBlob(JSON.stringify(payload, null, 2), "sticky-notes.json", "application/json;charset=utf-8");
+  setHint("付箋JSONをダウンロードしました（座標・サイズ・色・テキスト・矢印先・相対位置比率入り）。");
+});
+$("#btn-json-load").addEventListener("click", function(){ $("#file-json").click(); });
+$("#file-json").addEventListener("change", function(){
+  var file = this.files && this.files[0];
+  this.value = "";
+  if (!file) return;
+  file.text().then(function(text){
+    var data = JSON.parse(text);
+    var list = Array.isArray(data) ? data : data.notes;
+    if (!Array.isArray(list)) throw new Error("notes not found");
+    restoreNotes(list);
+    scheduleSave();
+    setHint("付箋JSONを読み込み、" + list.length + " 枚の付箋を復元しました。");
+  }).catch(function(){
+    setHint("付箋JSONの読み込みに失敗しました。形式を確認してください。");
+  });
+});
+$("#btn-html-save").addEventListener("click", function(){
+  var state = currentState();
+  var clone = document.documentElement.cloneNode(true);
+  clone.querySelector("body").className = "";
+  clone.querySelector("#notes").innerHTML = "";
+  clone.querySelector("#arrows").innerHTML = "";
+  clone.querySelector("#hint-text").textContent = DEFAULT_HINT;
+  clone.querySelector("#save-status").textContent = "自動保存：待機中";
+  clone.querySelector("#modal-overlay").classList.remove("open");
+  clone.querySelector("#editor").innerHTML = state.html;
+  $$("input[type=file]", clone).forEach(function(n){ n.removeAttribute("value"); });
+  var embedded = document.createElement("script");
+  embedded.textContent = "window.__EMBEDDED_STATE__=" +
+    JSON.stringify(state).replace(/</g, "\\u003c") + ";";
+  var scripts = clone.querySelectorAll("script");
+  var mainScript = scripts[scripts.length - 1];
+  mainScript.parentNode.insertBefore(embedded, mainScript);
+  downloadBlob("<!doctype html>\n" + clone.outerHTML,
+               "visual-markdown-editor.html", "text/html;charset=utf-8");
+  setHint("現在の内容入りの単一HTMLをダウンロードしました。外部ライブラリなしでオフライン動作します。");
+});
+$("#btn-reset").addEventListener("click", function(){
+  openModal("初期化しますか？",
+    "<p>編集内容と付箋をすべて消して、初期状態に戻します。必要な場合は先にMD保存・付箋JSON保存をしてください。</p>",
+    "初期化する", true).then(function(ok){
+    if (!ok) return;
+    try { localStorage.removeItem(STORAGE_KEY); } catch (err) { /* 保存領域なしでも続行 */ }
+    loadSample(true);
+    setHint("初期状態に戻しました。");
+  });
+});
+$("#btn-note-add").addEventListener("click", function(){
+  var stageRect = stage.getBoundingClientRect();
+  var y = Math.max(24, 170 - stageRect.top);
+  var x = clamp(window.innerWidth / 2 - 110 + (notes.size % 5) * 22,
+                12, Math.max(12, stage.clientWidth - 240));
+  addNoteAt(x, y);
+  setHint("付箋を追加しました。上のバーでドラッグ移動、右下角でサイズ変更、色ボタンで色変更できます。");
+});
+$("#btn-arrow").addEventListener("click", function(){
+  if (selectedNoteId) startArrowMode(selectedNoteId);
+});
+
+/* ================= 編集イベント ================= */
+var drawQueued = false;
+function queueDraw(){
+  if (drawQueued) return;
+  drawQueued = true;
+  requestAnimationFrame(function(){ drawQueued = false; drawArrows(); });
+}
+editor.addEventListener("input", function(){
+  scheduleSave(); queueDraw();
+});
+editor.addEventListener("click", function(ev){
+  var cell = ev.target.closest ? ev.target.closest("td,th") : null;
+  if (cell && editor.contains(cell)) setSelectedCell(cell);
+  var li = ev.target.closest ? ev.target.closest("li.task") : null;
+  if (li && editor.contains(li)){
+    var r = li.getBoundingClientRect();
+    if (ev.clientX - r.left < 28){
+      li.setAttribute("data-checked",
+        li.getAttribute("data-checked") === "true" ? "false" : "true");
+      scheduleSave();
+    }
+  }
+});
+editor.addEventListener("paste", function(ev){
+  ev.preventDefault();
+  var text = (ev.clipboardData || window.clipboardData).getData("text/plain");
+  document.execCommand("insertText", false, text);
+});
+document.addEventListener("keydown", function(ev){
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "s"){
+    ev.preventDefault();
+    $("#btn-md-save").click();
+  }
+  if (ev.key === "Escape"){
+    if (arrowModeNoteId) cancelArrowMode();
+    if ($("#modal-overlay").classList.contains("open")) closeModal(false);
+  }
+});
+window.addEventListener("beforeunload", function(){
+  if (dirty) saveNow();
+});
+var resizeTimer = null;
+window.addEventListener("resize", function(){
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(function(){
+    repositionNotesFromAnchors(false);
+    drawArrows();
+  }, 140);
+});
+if (window.ResizeObserver){
+  var firstEditorRO = true;
+  new ResizeObserver(function(entries){
+    var width = entries[0].contentRect.width;
+    if (firstEditorRO){ firstEditorRO = false; lastEditorWidth = width; return; }
+    if (Math.abs(width - lastEditorWidth) > 2){
+      lastEditorWidth = width;
+      repositionNotesFromAnchors(false);
+    } else {
+      repositionNotesFromAnchors(true);
+    }
+    queueDraw();
+  }).observe(editor);
+}
+
+/* ================= 初期化 ================= */
+(function init(){
+  var stored = readStoredState();
+  var embedded = window.__EMBEDDED_STATE__ || null;
+  var state = null;
+  if (stored && embedded){
+    state = (stored.savedAt || 0) >= (embedded.savedAt || 0) ? stored : embedded;
+  } else {
+    state = stored || embedded;
+  }
+  if (state && state.html){
+    applyState(state);
+    setSaveStatus(storageOK ? "自動保存：前回の内容を復元しました" :
+      "自動保存できません（この環境では保存領域が使えません）", storageOK ? "" : "error");
+  } else {
+    loadSample(false);
+    setSaveStatus(storageOK ? "自動保存：編集すると自動で保存されます" :
+      "自動保存できません（この環境では保存領域が使えません）", storageOK ? "" : "error");
+  }
+  lastEditorWidth = editor.clientWidth;
+  updateNoteStatus();
+  setTimeout(drawArrows, 60);
+  setTimeout(drawArrows, 350);
+})();
+</script>
+</body>
+</html>
